@@ -1,140 +1,136 @@
+
+const express = require("express");
+const mongoose = require("mongoose");
+const cors = require("cors");
+const helmet = require("helmet");
+const dns = require("dns");
+
+// Routes
 const authRoutes = require("./routes/authRoutes");
 const blogRoutes = require("./routes/blogRoutes");
 const commentRoutes = require("./routes/commentRoutes");
 const likeRoutes = require("./routes/likeRoutes");
 
-const express = require("express");
-const mongoose = require("mongoose");
-const cors = require("cors");
-const dns = require("dns");  //DNS resolves domain names to IP addresses. In our project, I used Node's DNS configuration to work around a local DNS resolution issue when connecting to MongoDB Atlas.
-const helmet = require("helmet");
-
+// Environment variables
 require("dotenv").config();
-
-
-// Check required environment variables
-if (!process.env.MONGO_URI) {
-    console.error(
-        "MONGO_URI is missing from the .env file"
-    );
-    process.exit(1);
-}
-
-if (!process.env.JWT_SECRET) {
-    console.error(
-        "JWT_SECRET is missing from the .env file"
-    );
-    process.exit(1);
-}
-
-if (!process.env.FRONTEND_URL) {
-    console.error(
-        "FRONTEND_URL is missing from the .env file"
-    );
-    process.exit(1);
-}
-
-
-// DNS configuration
-dns.setServers(["8.8.8.8"]);
-
 
 const app = express();
 
+// DNS configuration (keep if your deployment needs it)
+dns.setServers(["8.8.8.8"]);
+
+// Validate required environment variables
+const requiredEnvVariables = [
+  "MONGO_URI",
+  "JWT_SECRET",
+  "FRONTEND_URL",
+];
+
+for (const variable of requiredEnvVariables) {
+  if (!process.env[variable]) {
+    console.error(`Missing environment variable: ${variable}`);
+    process.exit(1);
+  }
+}
 
 // Security middleware
 app.use(helmet());
 
-
 // CORS configuration
 app.use(
-    cors({
-        origin: process.env.FRONTEND_URL,
-        methods: [
-            "GET",
-            "POST",
-            "PUT",
-            "DELETE"
-        ],
-        allowedHeaders: [
-            "Content-Type",
-            "Authorization"
-        ]
-    })
+  cors({
+    origin: process.env.FRONTEND_URL,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+    credentials: true,
+  })
 );
 
+// Body parser
+app.use(express.json({ limit: "10kb" }));
 
-// Request body size limit
-app.use(
-    express.json({
-        limit: "10kb"
-    })
-);
-
-
-// Routes
+// API routes
 app.use("/api/auth", authRoutes);
 app.use("/api/blogs", blogRoutes);
 app.use("/api/blogs", commentRoutes);
 app.use("/api/blogs", likeRoutes);
 
+// MongoDB health-check endpoint
+app.get("/api/db-health", async (req, res) => {
+  try {
+    if (
+      mongoose.connection.readyState !== 1 ||
+      !mongoose.connection.db
+    ) {
+      return res.status(503).json({
+        success: false,
+        database: "disconnected",
+      });
+    }
+
+    await mongoose.connection.db.admin().ping();
+
+    return res.status(200).json({
+      success: true,
+      database: "connected",
+    });
+  } catch (error) {
+    console.error("Database health check failed:", error.message);
+
+    return res.status(503).json({
+      success: false,
+      database: "disconnected",
+    });
+  }
+});
 
 // Root route
 app.get("/", (req, res) => {
-    res.send(
-        "Blogging Platform Backend is running"
-    );
+  res.status(200).json({
+    success: true,
+    message: "Blogging API is running!",
+  });
 });
-
 
 // 404 handler
 app.use((req, res) => {
-    res.status(404).json({
-        message: "Route not found"
-    });
+  res.status(404).json({
+    success: false,
+    message: "Route not found",
+  });
 });
-
 
 // Global error handler
 app.use((err, req, res, next) => {
-    console.error(err.stack);
+  console.error("Server Error:", err);
 
-    // Invalid JSON
-    if (
-        err instanceof SyntaxError &&
-        err.status === 400 &&
-        "body" in err
-    ) {
-        return res.status(400).json({
-            message: "Invalid JSON format"
-        });
-    }
+  if (res.headersSent) {
+    return next(err);
+  }
 
-    res.status(500).json({
-        message: "Something went wrong"
-    });
+  res.status(err.status || 500).json({
+    success: false,
+    message:
+      err.status && err.status < 500
+        ? err.message
+        : "Internal server error",
+  });
 });
 
+// Connect to MongoDB and start server
+const PORT = process.env.PORT || 5000;
 
-// Connect to MongoDB
-mongoose.connect(
-    process.env.MONGO_URI,
-    {
-        family: 4   // Use IPv4 to avoid DNS resolution issues with MongoDB Atlas
-    }
-)
-    .then(() => {
-        console.log("MongoDB connected");
+mongoose
+  .connect(process.env.MONGO_URI, {
+    family: 4,
+  })
+  .then(() => {
+    console.log("MongoDB connected successfully");
 
-        app.listen(5000, () => {
-            console.log(
-                "Server running on port 5000"
-            );
-        });
-    })
-    .catch((error) => {
-        console.error(
-            "MongoDB connection failed:",
-            error.message
-        );
+    app.listen(PORT, () => {
+      console.log(`Server running on port ${PORT}`);
     });
+  })
+  .catch((error) => {
+    console.error("MongoDB connection failed:", error.message);
+    process.exit(1);
+  });

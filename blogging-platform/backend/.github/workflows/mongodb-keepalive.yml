@@ -1,0 +1,18 @@
+
+name: MongoDB Keep Alive
+
+on:
+  schedule:
+    - cron: "0 4 * * 0"
+
+  workflow_dispatch:
+
+jobs:
+  ping-database:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check MongoDB connection
+        run: |
+          curl --fail --retry 3 --retry-delay 10 \
+          https://blogging-platform-backend-rxk8.onrender.com/api/db-health
