@@ -1,9 +1,10 @@
+
 import axios from "axios";
 
 const api = axios.create({
     baseURL:
         import.meta.env.VITE_API_URL ||
-        "http://localhost:5000/api"
+        "https://blogging-platform-backend-rxk8.onrender.com/api"
 });
 
 api.interceptors.request.use(
@@ -16,20 +17,15 @@ api.interceptors.request.use(
 
         return config;
     },
-    (error) => {
-        return Promise.reject(error);
-    }
+    (error) => Promise.reject(error)
 );
 
 api.interceptors.response.use(
-    (response) => {
-        return response;
-    },
+    (response) => response,
     (error) => {
         if (error.response?.status === 401) {
             localStorage.removeItem("token");
             localStorage.removeItem("user");
-
             window.location.href = "/login";
         }
 
